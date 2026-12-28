@@ -1,0 +1,40 @@
+{{/*
+nginx server config for the frontend pod.
+
+Templated rather than baked into the image so the backend Service name is
+correct in every environment - the release name differs per namespace
+(galaxy-dev / galaxy-staging / galaxy-prod), so a hardcoded "backend" host
+would not resolve.
+*/}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "gitops-galaxy.fullname" . }}-frontend-nginx
+  labels:
+    {{- include "gitops-galaxy.labels" . | nindent 4 }}
+    app: frontend
+data:
+  default.conf: |
+    server {
+        listen 80;
+        server_name _;
+        root /usr/share/nginx/html;
+        index index.html;
+
+        # Same-origin proxy to the backend. app.js calls "/api/info" with an
+        # empty BACKEND_URL, so the browser never talks to the backend directly
+        # and no CORS handling is needed in the browser.
+        location /api/ {
+            proxy_pass http://{{ include "gitops-galaxy.backendServiceName" . }}:{{ .Values.backend.service.port }};
+            proxy_set_header Host              $host;
+            proxy_set_header X-Real-IP         $remote_addr;
+            proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $scheme;
+        }
+
+        # The frontend reads this header to show which pod served the page.
+        location / {
+            add_header X-Served-By $hostname always;
+            try_files $uri $uri/ /index.html;
+        }
+    }

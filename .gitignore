@@ -1,0 +1,23 @@
+# Credentials - never commit these
+*.env
+.env
+secrets/
+kubeconfig
+*.key
+*.pem
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+
+# Local helm output
+charts/*.tgz
+/tmp/

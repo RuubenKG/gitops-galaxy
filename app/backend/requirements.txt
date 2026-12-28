@@ -1,0 +1,6 @@
+# Pinned for reproducible image builds. Image Updater tracks the IMAGE tag,
+# but unpinned deps mean two builds of the same tag can differ - so pin them.
+fastapi==0.115.6
+uvicorn[standard]==0.34.0
+psutil==6.1.1
+prometheus-client==0.21.1

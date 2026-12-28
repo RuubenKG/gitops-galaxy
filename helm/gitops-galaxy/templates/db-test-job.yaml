@@ -1,0 +1,55 @@
+{{- if .Values.testJob.enabled }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "gitops-galaxy.fullname" . }}-db-test
+  labels:
+    {{- include "gitops-galaxy.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 3
+  template:
+    metadata:
+      labels:
+        {{- include "gitops-galaxy.selectorLabels" . | nindent 8 }}
+        app: db-test
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: db-test
+          image: {{ .Values.testJob.image }}
+          env:
+            - name: DB_HOST
+              value: {{ .Values.database.host | quote }}
+            - name: DB_PORT
+              value: {{ .Values.database.port | quote }}
+            - name: DB_USER
+              value: {{ .Values.database.user | quote }}
+            - name: DB_NAME
+              value: {{ .Values.database.databaseName | quote }}
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.database.passwordSecret }}
+                  key: {{ .Values.database.passwordKey }}
+          resources:
+            {{- toYaml .Values.testJob.resources | nindent 12 }}
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -e
+              echo "Waiting for PostgreSQL at $DB_HOST:$DB_PORT ..."
+              until pg_isready -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER"; do
+                echo "  not ready, retrying in 3s"
+                sleep 3
+              done
+              export PGPASSWORD="$DB_PASSWORD"
+              PSQL="psql -h $DB_HOST -p $DB_PORT -U $DB_USER -d $DB_NAME -v ON_ERROR_STOP=1"
+              $PSQL -c "CREATE TABLE IF NOT EXISTS galaxy_healthcheck (id SERIAL PRIMARY KEY, release TEXT NOT NULL, checked_at TIMESTAMPTZ NOT NULL DEFAULT now());"
+              $PSQL -c "INSERT INTO galaxy_healthcheck (release) VALUES ('{{ .Release.Name }}');"
+              $PSQL -c "SELECT count(*) AS total_rows FROM galaxy_healthcheck;"
+              $PSQL -c "SELECT * FROM galaxy_healthcheck ORDER BY id DESC LIMIT 5;"
+              echo "SUCCESS: database connection and basic operations verified."
+{{- end }}

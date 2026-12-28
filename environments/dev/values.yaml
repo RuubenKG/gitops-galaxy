@@ -1,0 +1,49 @@
+# =============================================================================
+# DEV - smallest footprint, fastest feedback.
+# ArgoCD Image Updater writes patch-version bumps of backend.image.tag INTO
+# THIS FILE (Phase 4), so expect automated commits here.
+#
+# >>> Replace 192.168.49.2 with the output of `minikube ip`. <<<
+# =============================================================================
+
+backend:
+  replicas: 1
+  image:
+    tag: "1.0.107"
+    repository: docker.io/oronoto/gitops-backend
+  resources:
+    requests:
+      cpu: 100m
+      memory: 64Mi
+    limits:
+      cpu: 200m
+      memory: 256Mi
+  # Visible proof during review that values files override the chart defaults.
+  env:
+  - name: ENVIRONMENT
+    value: "development"
+frontend:
+  replicas: 1
+  image:
+    tag: "1.0.107"
+    repository: docker.io/oronoto/gitops-frontend
+  resources:
+    requests:
+      cpu: 50m
+      memory: 32Mi
+    limits:
+      cpu: 100m
+      memory: 64Mi
+  hpa:
+    enabled: false
+ingress:
+  host: dev.192.168.49.2.nip.io
+resourceQuota:
+  enabled: true
+  requests:
+    cpu: "1"
+    memory: 1Gi
+  limits:
+    cpu: "2"
+    memory: 2Gi
+  pods: "15"

@@ -1,0 +1,50 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: galaxy-dev
+  namespace: argocd
+  annotations:
+    argocd-image-updater.argoproj.io/image-list: "backend=docker.io/oronoto/gitops-backend:~1.0,frontend=docker.io/oronoto/gitops-frontend:~1.0"
+    argocd-image-updater.argoproj.io/backend.update-strategy: semver
+    argocd-image-updater.argoproj.io/backend.helm.image-name: backend.image.repository
+    argocd-image-updater.argoproj.io/backend.helm.image-tag: backend.image.tag
+    argocd-image-updater.argoproj.io/frontend.update-strategy: semver
+    argocd-image-updater.argoproj.io/frontend.helm.image-name: frontend.image.repository
+    argocd-image-updater.argoproj.io/frontend.helm.image-tag: frontend.image.tag
+    argocd-image-updater.argoproj.io/write-back-method: git:secret:argocd/gitea-repo-creds
+    argocd-image-updater.argoproj.io/write-back-target: helmvalues:../../environments/dev/values.yaml
+    argocd-image-updater.argoproj.io/git-branch: main
+    argocd-image-updater.argoproj.io/force-update: "true"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: gitops-galaxy
+  source:
+    repoURL: https://gitea.kood.tech/ruubenkangur/gitops-galaxy.git
+    targetRevision: main
+    path: helm/gitops-galaxy
+    helm:
+      releaseName: galaxy-dev
+      valueFiles:
+        - ../../environments/dev/values.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: dev
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+      allowEmpty: false
+    syncOptions:
+      - CreateNamespace=true
+      - PruneLast=true
+      - ApplyOutOfSyncOnly=true
+      - RespectIgnoreDifferences=true
+      - PrunePropagationPolicy=foreground
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 3m
+  revisionHistoryLimit: 10

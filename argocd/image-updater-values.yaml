@@ -1,0 +1,28 @@
+config:
+  argocd:
+    grpcWeb: true
+    serverAddress: argocd-server.argocd.svc.cluster.local
+    insecure: true
+    plaintext: true
+  logLevel: debug
+  gitCommitUser: argocd-image-updater
+  gitCommitMail: image-updater@gitops-galaxy.local
+  gitCommitTemplate: |
+    chore: bump {{ range .AppChanges -}}{{ .Image }} to {{ .NewTag }}{{ end }}
+
+    Automated image update by ArgoCD Image Updater.
+
+authScripts:
+  enabled: false
+
+extraArgs:
+  - --interval
+  - 60s
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    cpu: 300m
+    memory: 256Mi

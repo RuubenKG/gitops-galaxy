@@ -1,0 +1,161 @@
+# =============================================================================
+# GitOps Galaxy - base values
+# -----------------------------------------------------------------------------
+# These are the DEFAULTS. Every environment (dev/staging/prod) overrides a
+# subset of them via environments/<env>/values.yaml, which is what the ArgoCD
+# Applications point at. Nothing here should be environment-specific.
+#
+# Images are published to Docker Hub under the "oronoto" account.
+# =============================================================================
+
+nameOverride: ""
+fullnameOverride: ""
+
+# -----------------------------------------------------------------------------
+# Backend (FastAPI / uvicorn)
+# -----------------------------------------------------------------------------
+backend:
+  image:
+    repository: oronoto/gitops-backend
+    # Semver tag. ArgoCD Image Updater tracks PATCH releases of this in dev.
+    # Never use "latest" - semver tracking cannot compare a moving tag.
+    tag: "1.0.0"
+    pullPolicy: IfNotPresent
+  replicas: 1
+  # Container port. The app listens on 3000 (uvicorn --port 3000).
+  containerPort: 3000
+  service:
+    type: ClusterIP
+    port: 3000
+  # Probe path exposed by main.py -> @app.get("/health")
+  probePath: /health
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+  # Extra env vars, e.g. to prove values-file customization during review.
+  env: []
+  # Prometheus scrape annotations (harmless if Prometheus is not installed).
+  metrics:
+    annotations: true
+    path: /metrics
+
+# -----------------------------------------------------------------------------
+# Frontend (nginx serving static assets + reverse-proxying /api to the backend)
+# -----------------------------------------------------------------------------
+frontend:
+  image:
+    repository: oronoto/gitops-frontend
+    tag: "1.0.0"
+    pullPolicy: IfNotPresent
+  replicas: 2
+  containerPort: 80
+  service:
+    type: ClusterIP
+    port: 80
+  resources:
+    requests:
+      cpu: 50m
+      memory: 32Mi
+    limits:
+      cpu: 200m
+      memory: 128Mi
+  hpa:
+    # When enabled, the Deployment omits .spec.replicas so the HPA owns the
+    # replica count. This matters under ArgoCD: with selfHeal on, a hardcoded
+    # replicas value would be continuously reverted, fighting the autoscaler.
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 50
+
+# -----------------------------------------------------------------------------
+# Ingress
+# -----------------------------------------------------------------------------
+# Only "/" is exposed. The frontend's nginx proxies /api/* to the backend
+# in-cluster, so the browser talks to a single origin. This is why no
+# rewrite-target regex is needed (that was a source of config drift before).
+ingress:
+  enabled: true
+  className: nginx
+  annotations: {}
+  # Set per environment. Use nip.io so no /etc/hosts editing is required:
+  #   dev.<MINIKUBE_IP>.nip.io
+  host: gitops-galaxy.local
+
+# -----------------------------------------------------------------------------
+# Network policies (default-deny ingress + explicit allows)
+# -----------------------------------------------------------------------------
+networkPolicies:
+  enabled: true
+  # Namespace label of the ingress controller (Minikube's addon uses this).
+  ingressNamespace: ingress-nginx
+  # Allow Prometheus to scrape the backend, if a monitoring stack is present.
+  allowMonitoringNamespace: monitoring
+
+# -----------------------------------------------------------------------------
+# ResourceQuota - required by the brief ("set resource quotas on namespaces").
+# Values must comfortably exceed the sum of all pod requests/limits in the
+# namespace, or new pods will be rejected. Prod overrides these upward.
+# -----------------------------------------------------------------------------
+resourceQuota:
+  enabled: true
+  requests:
+    cpu: "2"
+    memory: 2Gi
+  limits:
+    cpu: "4"
+    memory: 4Gi
+  pods: "20"
+
+# -----------------------------------------------------------------------------
+# Database connection details.
+# The application itself does NOT use the database; these are consumed by the
+# connectivity test Job, which is what proves the Helm-deployed PostgreSQL is
+# operational (see argocd/apps/database.yaml).
+# -----------------------------------------------------------------------------
+database:
+  host: database-postgresql.database.svc.cluster.local
+  port: 5432
+  user: postgres
+  databaseName: postgres
+  # Secret holding the password. With Vault + External Secrets enabled (Phase 6)
+  # this Secret is created by the ExternalSecret below instead of by Bitnami.
+  passwordSecret: database-postgresql
+  passwordKey: postgres-password
+  # Secrets are namespaced: the Bitnami chart's Secret lives in the "database"
+  # namespace and cannot be read from dev/staging/prod. Until Vault takes over
+  # in Phase 6, the chart creates a copy of the password in each app namespace.
+  createSecret: false
+
+# Database connectivity test Job.
+#   mode: job  -> a normal Job, deployed with the release. ArgoCD applies it and
+#                 its logs are inspectable - this is what the reviewer checks.
+#   mode: test -> a Helm test hook, run on demand via `helm test <release>`.
+#                 ArgoCD does NOT run test hooks during sync.
+testJob:
+  enabled: true
+  mode: job
+  image: postgres:15-alpine
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 200m
+      memory: 128Mi
+
+# -----------------------------------------------------------------------------
+# External Secrets (HashiCorp Vault) - enabled in Phase 6.
+# -----------------------------------------------------------------------------
+externalSecrets:
+  enabled: true
+  apiVersion: v1
+  secretStoreName: vault-backend
+  secretStoreKind: ClusterSecretStore
+  remoteKey: database
+  remoteProperty: postgres-password
+  refreshInterval: 1h

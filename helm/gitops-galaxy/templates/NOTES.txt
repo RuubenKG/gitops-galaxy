@@ -1,0 +1,18 @@
+{{ .Chart.Name }} {{ .Chart.Version }} deployed as release "{{ .Release.Name }}" in namespace "{{ .Release.Namespace }}".
+
+  Backend : {{ .Values.backend.image.repository }}:{{ .Values.backend.image.tag }}  (port {{ .Values.backend.containerPort }})
+  Frontend: {{ .Values.frontend.image.repository }}:{{ .Values.frontend.image.tag }}  (port {{ .Values.frontend.containerPort }})
+{{- if .Values.frontend.hpa.enabled }}
+  Frontend replicas managed by HPA ({{ .Values.frontend.hpa.minReplicas }}-{{ .Values.frontend.hpa.maxReplicas }}).
+{{- else }}
+  Frontend replicas: {{ .Values.frontend.replicas }} (HPA disabled).
+{{- end }}
+
+{{ if .Values.ingress.enabled -}}
+Open the app:   http://{{ .Values.ingress.host }}/
+{{- else -}}
+Port-forward:   kubectl port-forward -n {{ .Release.Namespace }} svc/{{ include "gitops-galaxy.frontendServiceName" . }} 8090:{{ .Values.frontend.service.port }}
+{{- end }}
+
+Check the database test Job:
+  kubectl logs -n {{ .Release.Namespace }} job/{{ include "gitops-galaxy.fullname" . }}-db-test

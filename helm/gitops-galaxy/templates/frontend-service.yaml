@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "gitops-galaxy.frontendServiceName" . }}
+  labels:
+    {{- include "gitops-galaxy.labels" . | nindent 4 }}
+    app: frontend
+spec:
+  type: {{ .Values.frontend.service.type }}
+  ports:
+    - name: http
+      port: {{ .Values.frontend.service.port }}
+      targetPort: http
+      protocol: TCP
+  selector:
+    {{- include "gitops-galaxy.selectorLabels" . | nindent 4 }}
+    app: frontend

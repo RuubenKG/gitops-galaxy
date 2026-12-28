@@ -1,0 +1,90 @@
+# =============================================================================
+# ArgoCD Helm chart values - tuned for a single-node Minikube cluster.
+#
+# RBAC and the local image-updater account are configured HERE rather than in a
+# standalone ConfigMap. If you kubectl-apply an argocd-rbac-cm alongside a Helm
+# install, Helm owns that object and will revert your changes on the next
+# upgrade. Keeping it in values means one owner and no fight.
+# =============================================================================
+
+global:
+  # Keep the footprint small; this cluster also runs three app environments,
+  # PostgreSQL, Vault and Jenkins before the project is finished.
+  domain: argocd.local
+
+configs:
+  params:
+    # Serve plain HTTP. We reach the UI through kubectl port-forward, and TLS
+    # termination would otherwise force https with a self-signed cert.
+    server.insecure: true
+
+  cm:
+    # Local account used by ArgoCD Image Updater in Phase 4. Declaring it here
+    # satisfies the "create a local user in ArgoCD" requirement. apiKey allows
+    # token-based auth; login is deliberately NOT granted (no UI login for it).
+    accounts.image-updater: apiKey
+    # How long before a git change is noticed if no webhook is configured.
+    timeout.reconciliation: 60s
+
+  rbac:
+    # Anyone not matched by a rule below gets read-only. Least privilege.
+    policy.default: role:readonly
+    policy.csv: |
+      # --- Image Updater -------------------------------------------------
+      # Needs to read applications and update them (it writes the new image
+      # tag back to Git and then triggers a refresh). Nothing else.
+      p, role:image-updater, applications, get, */*, allow
+      p, role:image-updater, applications, update, */*, allow
+      p, role:image-updater, applications, sync, */*, allow
+      g, image-updater, role:image-updater
+
+      # --- Developers ----------------------------------------------------
+      # May look at applications and trigger a sync, but may not change or
+      # delete them. Demonstrates role separation for the review.
+      p, role:developer, applications, get, */*, allow
+      p, role:developer, applications, sync, */*, allow
+      p, role:developer, applications, action/*, */*, deny
+      p, role:developer, applications, delete, */*, deny
+      p, role:developer, applications, override, */*, deny
+      g, dev-team, role:developer
+
+      # --- Platform administrators ---------------------------------------
+      p, role:platform-admin, applications, *, */*, allow
+      p, role:platform-admin, projects, *, *, allow
+      p, role:platform-admin, repositories, *, *, allow
+      p, role:platform-admin, clusters, get, *, allow
+      g, platform-team, role:platform-admin
+
+      # The built-in admin account keeps full access via role:admin.
+
+# --- Component sizing --------------------------------------------------------
+controller:
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits:   { cpu: 750m, memory: 1Gi }
+
+repoServer:
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits:   { cpu: 500m, memory: 512Mi }
+
+server:
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits:   { cpu: 300m, memory: 256Mi }
+
+applicationSet:
+  # Not used in this project; disabled to save resources.
+  enabled: false
+
+notifications:
+  enabled: false
+
+dex:
+  # No external SSO provider; local accounts only.
+  enabled: false
+
+redis:
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits:   { cpu: 200m, memory: 256Mi }

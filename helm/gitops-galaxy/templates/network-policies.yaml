@@ -1,0 +1,63 @@
+{{- if .Values.networkPolicies.enabled }}
+# Default deny: nothing in this namespace accepts ingress traffic unless a
+# policy below explicitly allows it. Egress is left unrestricted so pods can
+# still reach DNS and the container registry.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "gitops-galaxy.fullname" . }}-default-deny-ingress
+  labels:
+    {{- include "gitops-galaxy.labels" . | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+---
+# The ingress controller may reach the frontend.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "gitops-galaxy.fullname" . }}-allow-frontend-ingress
+  labels:
+    {{- include "gitops-galaxy.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app: frontend
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.networkPolicies.ingressNamespace }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.frontend.containerPort }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "gitops-galaxy.fullname" . }}-allow-backend-ingress
+  labels:
+    {{- include "gitops-galaxy.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app: backend
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: frontend
+        {{- if .Values.networkPolicies.allowMonitoringNamespace }}
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.networkPolicies.allowMonitoringNamespace }}
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.backend.containerPort }}
+{{- end }}

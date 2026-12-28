@@ -1,0 +1,77 @@
+# PostgreSQL deployed from the pre-existing Bitnami Helm chart, managed by
+# ArgoCD like everything else. Satisfies: "Choose a database and deploy it
+# using an existing Helm chart" + "include persistent storage".
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: database
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: gitops-galaxy
+
+  source:
+    chart: postgresql
+    repoURL: https://charts.bitnami.com/bitnami
+    # Pinned. An unpinned chart means the database version can change under
+    # you on any resync - the opposite of a declarative deployment.
+    targetRevision: 16.2.1
+    helm:
+      releaseName: database
+      values: |
+        auth:
+          existingSecret: database-postgresql-vault
+          secretKeys:
+            adminPasswordKey: postgres-password
+            userPasswordKey: password
+          database: galaxy
+
+        primary:
+          persistence:
+            enabled: true
+            size: 2Gi
+            storageClass: standard
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+
+        # The chart ships a NetworkPolicy that is enabled by default in recent
+        # versions and would block the test Job in dev/staging/prod from
+        # reaching the database. Access is still limited by our own policies.
+        networkPolicy:
+          enabled: false
+
+        # Single instance is enough for this project.
+        architecture: standalone
+
+        # Metrics sidecar not needed here; keeps the footprint small.
+        metrics:
+          enabled: false
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: database
+
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+      allowEmpty: false
+    syncOptions:
+      - CreateNamespace=true
+      - PruneLast=true
+      - ApplyOutOfSyncOnly=true
+      - RespectIgnoreDifferences=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 15s
+        factor: 2
+        maxDuration: 5m
+
+  revisionHistoryLimit: 10
